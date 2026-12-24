@@ -1,11 +1,10 @@
-# .github/workflows/reusable-workflow.yml
 name: Reusable Terraform Workflow
 
 on:
   workflow_call:
     inputs:
       environment:
-        description: "The environment (e.g., dev or prod)"
+        description: "The environment (dev or prod)"
         required: true
         type: string
       terraform_action:
@@ -14,62 +13,50 @@ on:
         type: string
     secrets:
       AWS_ACCESS_KEY_ID:
-        description: "AWS Access Key ID"
         required: true
       AWS_SECRET_ACCESS_KEY:
-        description: "AWS Secret Access Key"
         required: true
+      TF_STATE_BUCKET:
+        description: "S3 bucket that holds the Terraform state"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency: terraform-${{ inputs.environment }}
 
 jobs:
   terraform:
     runs-on: ubuntu-latest
-
     defaults:
       run:
-        shell: bash
-
+        working-directory: infrastructures/environments/${{ inputs.environment }}
     steps:
-      # Step 1: Checkout the repo
-      - name: Checkout repository
-        uses: actions/checkout@v3
+      - uses: actions/checkout@v4
 
-      # Step 2: Setup Terraform
-      - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v2
+      - uses: hashicorp/setup-terraform@v3
         with:
-          terraform_version: 1.5.0  # Use the required Terraform version
+          terraform_version: 1.9.8
 
-      # Step 3: Set up AWS credentials
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v2
+      - uses: aws-actions/configure-aws-credentials@v4
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: us-east-1  # Specify the region
+          aws-region: us-east-1
 
-      # Step 4: Initialize Terraform in the given environment
-      - name: Initialize Terraform
-        run: |
-          cd infrastructure/environments/${{ inputs.environment }}
-          terraform init
+      - name: Terraform Init
+        env:
+          TF_STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
+        run: terraform init -backend-config="bucket=$TF_STATE_BUCKET"
 
-      # Step 5: Terraform Plan
       - name: Terraform Plan
-        if: ${{ inputs.terraform_action == 'plan' || inputs.terraform_action == 'apply' }}
-        run: |
-          cd infrastructure/environments/${{ inputs.environment }}
-          terraform plan -out=tfplan
+        if: inputs.terraform_action != 'destroy'
+        run: terraform plan -out=tfplan
 
-      # Step 6: Terraform Apply
       - name: Terraform Apply
-        if: ${{ inputs.terraform_action == 'apply' }}
-        run: |
-          cd infrastructure/environments/${{ inputs.environment }}
-          terraform apply -auto-approve tfplan
+        if: inputs.terraform_action == 'apply'
+        run: terraform apply tfplan
 
-      # Step 7: Terraform Destroy
       - name: Terraform Destroy
-        if: ${{ inputs.terraform_action == 'destroy' }}
-        run: |
-          cd infrastructure/environments/${{ inputs.environment }}
-          terraform destroy -auto-approve
+        if: inputs.terraform_action == 'destroy'
+        run: terraform destroy -auto-approve

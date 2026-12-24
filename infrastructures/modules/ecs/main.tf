@@ -1,7 +1,7 @@
 # modules/ecs/main.tf
 
-variable "vpc_id" {
-  description = "The ID of the VPC"
+variable "name" {
+  description = "Prefix for resource names, unique per environment"
   type        = string
 }
 
@@ -20,16 +20,27 @@ variable "ecs_security_group_id" {
   type        = string
 }
 
+variable "target_group_arn" {
+  description = "Target group the service registers with at creation"
+  type        = string
+}
+
+variable "container_image" {
+  description = "Image for the first task; the release pipeline replaces it"
+  type        = string
+  default     = "public.ecr.aws/nginx/nginx:stable"
+}
+
 resource "aws_ecs_cluster" "main" {
-  name = "app-cluster"
+  name = "${var.name}-cluster"
 
   tags = {
-    Name = "app-cluster"
+    Name = "${var.name}-cluster"
   }
 }
 
 resource "aws_ecs_task_definition" "app_task" {
-  family                   = "app-task"
+  family                   = "${var.name}-task"
   network_mode             = "awsvpc"
   requires_compatibilities = ["FARGATE"]
   cpu                      = "256"
@@ -40,8 +51,8 @@ resource "aws_ecs_task_definition" "app_task" {
 
   container_definitions = jsonencode([
     {
-      name      = "app-container"
-      image     = "your-docker-image:latest"
+      name  = "app-container"
+      image = var.container_image
       portMappings = [
         {
           containerPort = 80
@@ -55,15 +66,15 @@ resource "aws_ecs_task_definition" "app_task" {
 }
 
 resource "aws_ecs_service" "app_service" {
-  name            = "app-service"
+  name            = "${var.name}-service"
   cluster         = aws_ecs_cluster.main.id
   task_definition = aws_ecs_task_definition.app_task.arn
   desired_count   = 2
   launch_type     = "FARGATE"
 
   network_configuration {
-    subnets         = var.private_subnets
-    security_groups = [var.ecs_security_group_id]
+    subnets          = var.private_subnets
+    security_groups  = [var.ecs_security_group_id]
     assign_public_ip = false
   }
 
@@ -73,11 +84,18 @@ resource "aws_ecs_service" "app_service" {
     container_port   = 80
   }
 
-  depends_on = [aws_lb_listener.http]
+  deployment_controller {
+    type = "CODE_DEPLOY"
+  }
+
+  # CodeDeploy changes both of these on every release
+  lifecycle {
+    ignore_changes = [task_definition, load_balancer]
+  }
 }
 
 resource "aws_iam_role" "ecs_execution_role" {
-  name = "ecsExecutionRole"
+  name = "${var.name}-execution"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -96,11 +114,10 @@ resource "aws_iam_role_policy_attachment" "ecs_execution_policy" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
 }
 
-output "ecs_cluster_id" {
-  value = aws_ecs_cluster.main.id
+output "cluster_name" {
+  value = aws_ecs_cluster.main.name
 }
 
-output "ecs_service_id" {
-  value = aws_ecs_service.app_service.id
+output "service_name" {
+  value = aws_ecs_service.app_service.name
 }
-

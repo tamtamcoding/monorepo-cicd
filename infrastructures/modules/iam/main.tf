@@ -1,7 +1,12 @@
 # modules/iam/main.tf
 
+variable "name" {
+  description = "Prefix for resource names, unique per environment"
+  type        = string
+}
+
 resource "aws_iam_role" "ecs_task_role" {
-  name = "ecsTaskRole"
+  name = "${var.name}-task"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -15,12 +20,6 @@ resource "aws_iam_role" "ecs_task_role" {
   })
 }
 
-resource "aws_iam_role_policy_attachment" "ecs_task_execution" {
-  role       = aws_iam_role.ecs_task_role.name
-  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
-}
-
 output "ecs_task_role_arn" {
   value = aws_iam_role.ecs_task_role.arn
 }
-

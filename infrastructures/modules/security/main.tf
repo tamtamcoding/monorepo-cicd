@@ -1,17 +1,17 @@
 # modules/security/main.tf
 
+variable "name" {
+  description = "Prefix for resource names, unique per environment"
+  type        = string
+}
+
 variable "vpc_id" {
   description = "The ID of the VPC"
   type        = string
 }
 
-variable "public_subnets" {
-  description = "List of public subnet IDs"
-  type        = list(string)
-}
-
 resource "aws_security_group" "alb_sg" {
-  name        = "alb-sg"
+  name        = "${var.name}-alb-sg"
   description = "Security group for ALB"
   vpc_id      = var.vpc_id
 
@@ -30,12 +30,12 @@ resource "aws_security_group" "alb_sg" {
   }
 
   tags = {
-    Name = "alb-sg"
+    Name = "${var.name}-alb-sg"
   }
 }
 
 resource "aws_security_group" "ecs_sg" {
-  name        = "ecs-sg"
+  name        = "${var.name}-ecs-sg"
   description = "Security group for ECS tasks"
   vpc_id      = var.vpc_id
 
@@ -54,7 +54,7 @@ resource "aws_security_group" "ecs_sg" {
   }
 
   tags = {
-    Name = "ecs-sg"
+    Name = "${var.name}-ecs-sg"
   }
 }
 
@@ -65,4 +65,3 @@ output "alb_sg_id" {
 output "ecs_sg_id" {
   value = aws_security_group.ecs_sg.id
 }
-

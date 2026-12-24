@@ -1,5 +1,10 @@
 # modules/alb/main.tf
 
+variable "name" {
+  description = "Prefix for resource names, unique per environment"
+  type        = string
+}
+
 variable "vpc_id" {
   description = "The ID of the VPC"
   type        = string
@@ -16,7 +21,7 @@ variable "security_group_id" {
 }
 
 resource "aws_lb" "app_lb" {
-  name               = "app-alb"
+  name               = "${var.name}-alb"
   internal           = false
   load_balancer_type = "application"
   security_groups    = [var.security_group_id]
@@ -25,18 +30,21 @@ resource "aws_lb" "app_lb" {
   enable_deletion_protection = false
 
   tags = {
-    Name = "app-alb"
+    Name = "${var.name}-alb"
   }
 }
 
+# CodeDeploy moves traffic between these two groups
 resource "aws_lb_target_group" "app_tg" {
-  name     = "app-tg"
-  port     = 80
-  protocol = "HTTP"
-  vpc_id   = var.vpc_id
+  for_each    = toset(["blue", "green"])
+  name        = "${var.name}-${each.key}"
+  port        = 80
+  protocol    = "HTTP"
+  target_type = "ip"
+  vpc_id      = var.vpc_id
 
   health_check {
-    path                = "/health"
+    path                = "/"
     interval            = 30
     timeout             = 5
     healthy_threshold   = 2
@@ -45,7 +53,7 @@ resource "aws_lb_target_group" "app_tg" {
   }
 
   tags = {
-    Name = "app-tg"
+    Name = "${var.name}-${each.key}"
   }
 }
 
@@ -56,15 +64,30 @@ resource "aws_lb_listener" "http" {
 
   default_action {
     type             = "forward"
-    target_group_arn = aws_lb_target_group.app_tg.arn
+    target_group_arn = aws_lb_target_group.app_tg["blue"].arn
+  }
+
+  # CodeDeploy owns the active group after the first deployment
+  lifecycle {
+    ignore_changes = [default_action]
   }
 }
 
-output "alb_arn" {
-  value = aws_lb.app_lb.arn
+output "dns_name" {
+  value = aws_lb.app_lb.dns_name
+}
+
+output "listener_arn" {
+  value = aws_lb_listener.http.arn
 }
 
 output "target_group_arn" {
-  value = aws_lb_target_group.app_tg.arn
+  value = aws_lb_target_group.app_tg["blue"].arn
+
+  # A service can only attach once the listener is using the group
+  depends_on = [aws_lb_listener.http]
 }
 
+output "target_group_names" {
+  value = [for color in ["blue", "green"] : aws_lb_target_group.app_tg[color].name]
+}

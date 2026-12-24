@@ -12,10 +12,10 @@ if [ -z "$ENVIRONMENT" ]; then
   exit 1
 fi
 
-cd ../environments/$ENVIRONMENT
+cd "$(dirname "$0")/../environments/$ENVIRONMENT"
 
 echo "Initializing Terraform..."
-terraform init
+terraform init -backend-config="bucket=${TF_STATE_BUCKET:?Set TF_STATE_BUCKET to your state bucket}"
 
 echo "Destroying Terraform-managed infrastructure..."
 terraform destroy -auto-approve

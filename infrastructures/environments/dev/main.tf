@@ -1,48 +1,78 @@
 # environments/dev/main.tf
 
+terraform {
+  required_version = "~> 1.5"
+
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 5.0"
+    }
+  }
+
+  # The bucket name is passed in with -backend-config
+  backend "s3" {
+    key    = "monorepo-cicd/dev/terraform.tfstate"
+    region = "us-east-1"
+  }
+}
+
 provider "aws" {
   region = "us-east-1"
 }
 
+locals {
+  name = "monorepo-dev"
+}
+
 module "vpc" {
-  source        = "../../modules/vpc"
-  vpc_cidr      = "10.0.0.0/16"
-  public_subnets = ["10.0.1.0/24", "10.0.2.0/24"]
+  source          = "../../modules/vpc"
+  name            = local.name
+  vpc_cidr        = "10.0.0.0/16"
+  public_subnets  = ["10.0.1.0/24", "10.0.2.0/24"]
   private_subnets = ["10.0.101.0/24", "10.0.102.0/24"]
 }
 
 module "iam" {
   source = "../../modules/iam"
+  name   = local.name
+}
+
+module "ecr" {
+  source = "../../modules/ecr"
+  name   = local.name
 }
 
 module "security" {
-  source           = "../../modules/security"
-  vpc_id           = module.vpc.vpc_id
-  public_subnets   = module.vpc.public_subnets
+  source = "../../modules/security"
+  name   = local.name
+  vpc_id = module.vpc.vpc_id
 }
 
 module "alb" {
   source            = "../../modules/alb"
+  name              = local.name
   vpc_id            = module.vpc.vpc_id
   public_subnets    = module.vpc.public_subnets
   security_group_id = module.security.alb_sg_id
 }
 
 module "ecs" {
-  source               = "../../modules/ecs"
-  vpc_id               = module.vpc.vpc_id
-  private_subnets      = module.vpc.private_subnets
-  ecs_task_role_arn    = module.iam.ecs_task_role_arn
+  source                = "../../modules/ecs"
+  name                  = local.name
+  private_subnets       = module.vpc.private_subnets
+  ecs_task_role_arn     = module.iam.ecs_task_role_arn
   ecs_security_group_id = module.security.ecs_sg_id
-  target_group_arn     = module.alb.target_group_arn
+  target_group_arn      = module.alb.target_group_arn
 }
 
 module "codedeploy" {
-  source            = "../../modules/codedeploy"
-  application_name  = "app-codedeploy-dev"
-  ecs_service_name  = module.ecs.ecs_service_id
-  ecs_cluster_name  = module.ecs.ecs_cluster_id
-  target_group_name = "app-tg"  # Ensure this matches the target group created in ALB module
+  source             = "../../modules/codedeploy"
+  name               = local.name
+  ecs_service_name   = module.ecs.service_name
+  ecs_cluster_name   = module.ecs.cluster_name
+  listener_arn       = module.alb.listener_arn
+  target_group_names = module.alb.target_group_names
 }
 
 output "vpc_id" {
@@ -50,6 +80,5 @@ output "vpc_id" {
 }
 
 output "alb_dns" {
-  value = aws_lb.app_lb.dns_name
+  value = module.alb.dns_name
 }
-

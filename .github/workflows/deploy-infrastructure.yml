@@ -1,17 +1,49 @@
-# .github/workflows/deploy-infrastructure.yml
-name: Deploy Infrastructure
+name: Infrastructure
 
+# Pushes and pull requests only check the code. Changing AWS takes a manual run.
 on:
   push:
-    branches:
-      - main
+    branches: [main]
+    paths: ['infrastructures/**', '.github/workflows/**']
+  pull_request:
+    paths: ['infrastructures/**', '.github/workflows/**']
+  workflow_dispatch:
+    inputs:
+      environment:
+        type: choice
+        options: [dev, prod]
+        required: true
+      terraform_action:
+        type: choice
+        options: [plan, apply, destroy]
+        required: true
+
+permissions:
+  contents: read
 
 jobs:
-  deploy:
-    uses: your-org/your-repo/.github/workflows/reusable-workflow.yml@main
+  validate:
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        environment: [dev, prod]
+    defaults:
+      run:
+        working-directory: infrastructures/environments/${{ matrix.environment }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+      - run: terraform fmt -check -recursive ../..
+      - run: terraform init -backend=false
+      - run: terraform validate
+
+  run:
+    if: github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/reusable-workflow.yml
     with:
-      environment: dev
-      terraform_action: apply
-    secrets:
-      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
-      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      environment: ${{ inputs.environment }}
+      terraform_action: ${{ inputs.terraform_action }}
+    secrets: inherit
